@@ -24,6 +24,7 @@ button:disabled{opacity:.4}
 <body>
 <button id="verbinden">Mit Sensor verbinden</button>
 <p id="status" role="status">Nicht verbunden</p>
+<button id="kal" disabled>Kalibrieren</button>
 <div id="zeit">1:00</div>
 <div id="zahl">0</div>
 <p>Schläge</p>
@@ -46,7 +47,7 @@ button:disabled{opacity:.4}
 const $ = id => document.getElementById(id);
 const SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 const TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
-let schlaege = [], laeuft = false, ende = 0, uhr, sperre;
+let rx, schlaege = [], laeuft = false, ende = 0, uhr, sperre;
 
 const format = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
@@ -60,7 +61,13 @@ function zeigen() {
 }
 
 function empfangen(e) {
-  const g = parseFloat(new TextDecoder().decode(e.target.value).split(",")[1]);
+  const teile = new TextDecoder().decode(e.target.value).split(",");
+  const g = parseFloat(teile[1]);
+  if (teile[0] === "K") {
+    $("kal").disabled = $("start").disabled = false;
+    $("status").textContent = "Kalibriert. Ein Schlag zählt ab " + g.toFixed(1) + " g.";
+    return;
+  }
   if (isNaN(g)) return;
   $("letzter").textContent = g.toFixed(1);
   if (laeuft) { schlaege.push(g); zeigen(); }
@@ -77,6 +84,8 @@ $("verbinden").onclick = async () => {
     });
     geraet.ongattserverdisconnected = () => {
       $("status").textContent = "Verbindung getrennt. Bitte neu verbinden.";
+      $("kal").disabled = true;
+      $("start").disabled = false;
     };
     $("status").textContent = "Verbinde …";
     const server = await geraet.gatt.connect();
@@ -84,6 +93,8 @@ $("verbinden").onclick = async () => {
     const tx = await dienst.getCharacteristic(TX);
     tx.addEventListener("characteristicvaluechanged", empfangen);
     await tx.startNotifications();
+    rx = await dienst.getCharacteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
+    $("kal").disabled = false;
     $("status").textContent = "Verbunden";
   } catch (f) {
     $("status").textContent = "Nicht verbunden: " + f.message;
@@ -98,6 +109,18 @@ function stoppen(text) {
   $("dauer").disabled = false;
   $("status").textContent = text;
 }
+
+$("kal").onclick = async () => {
+  if (laeuft) return;
+  $("kal").disabled = $("start").disabled = true;
+  $("status").textContent = "Boxsack 5 Sekunden ruhig lassen …";
+  try {
+    await rx.writeValue(new TextEncoder().encode("K"));
+  } catch (f) {
+    $("kal").disabled = $("start").disabled = false;
+    $("status").textContent = "Kalibrieren fehlgeschlagen: " + f.message;
+  }
+};
 
 $("start").onclick = async () => {
   if (laeuft) return stoppen("Runde abgebrochen");
